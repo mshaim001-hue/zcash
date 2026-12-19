@@ -1,0 +1,492 @@
+diff --git a/crates/zair-cli/src/cli/key.rs b/crates/zair-cli/src/cli/key.rs
+index 4d5e431..628e5d1 100644
+--- a/crates/zair-cli/src/cli/key.rs
++++ b/crates/zair-cli/src/cli/key.rs
+@@ -3,7 +3,7 @@
+ use std::path::PathBuf;
+ 
+ use clap::ArgGroup;
+-use zcash_protocol::consensus::Network;
++use zair_sdk::common::Network;
+ 
+ use super::constants::{
+     DEFAULT_NETWORK, DEFAULT_SEED_FILE, DEFAULT_UFVK_FILE, ZAIR_ACCOUNT_ID, ZAIR_MNEMONIC_FILE,
+diff --git a/crates/zair-cli/src/cli/mod.rs b/crates/zair-cli/src/cli/mod.rs
+index 020a7c6..3def3ef 100644
+--- a/crates/zair-cli/src/cli/mod.rs
++++ b/crates/zair-cli/src/cli/mod.rs
+@@ -13,7 +13,7 @@ use eyre::{Result, ensure, eyre};
+ use zair_core::schema::config::ValueCommitmentScheme;
+ use zair_sdk::commands::{GapTreeMode, OrchardParamsMode};
+ use zair_sdk::common::{CommonConfig, PoolSelection};
+-use zcash_protocol::consensus::Network;
++use zair_sdk::common::Network;
+ 
+ pub use self::claim::ClaimCommands;
+ pub use self::config::ConfigCommands;
+@@ -100,10 +100,11 @@ impl From<BuildConfigArgs> for CommonConfig {
+ 
+ pub fn parse_network(s: &str) -> Result<Network> {
+     match s {
+-        "mainnet" => Ok(Network::MainNetwork),
+-        "testnet" => Ok(Network::TestNetwork),
++        "mainnet" => Ok(Network::Mainnet),
++        "testnet" => Ok(Network::Testnet),
++        "regtest" => Ok(Network::Regtest),
+         other => Err(eyre!(
+-            "Invalid network: {other}. Expected 'mainnet' or 'testnet'."
++            "Invalid network: {other}. Expected mainnet, testnet, or regtest."
+         )),
+     }
+ }
+@@ -168,9 +169,9 @@ mod tests {
+     #[test]
+     fn network_parse() {
+         let network = parse_network("mainnet").expect("Failed to parse mainnet");
+-        assert_eq!(network, Network::MainNetwork);
++        assert_eq!(network, Network::Mainnet);
+         let network = parse_network("testnet").expect("Failed to parse testnet");
+-        assert_eq!(network, Network::TestNetwork);
++        assert_eq!(network, Network::Testnet);
+         assert!(parse_network("invalid_network").is_err());
+     }
+ 
+diff --git a/crates/zair-core/Cargo.toml b/crates/zair-core/Cargo.toml
+index 5069557..2fc49e3 100644
+--- a/crates/zair-core/Cargo.toml
++++ b/crates/zair-core/Cargo.toml
+@@ -15,6 +15,7 @@ serde_with = { workspace = true, features = ["hex"] }
+ sha2 = { workspace = true }
+ thiserror = { workspace = true }
+ zip32 = { workspace = true }
++zcash_protocol = { workspace = true }
+ 
+ [dev-dependencies]
+ serde_json = { workspace = true }
+diff --git a/crates/zair-core/src/schema/config.rs b/crates/zair-core/src/schema/config.rs
+index c413edd..336fa67 100644
+--- a/crates/zair-core/src/schema/config.rs
++++ b/crates/zair-core/src/schema/config.rs
+@@ -2,6 +2,7 @@ use schemars::JsonSchema;
+ use serde::{Deserialize, Serialize};
+ use serde_with::hex::Hex;
+ use serde_with::serde_as;
++use zcash_protocol::consensus::{BlockHeight, Network, NetworkType, NetworkUpgrade, Parameters};
+ 
+ use crate::base::ReversedHex;
+ 
+@@ -41,6 +42,8 @@ pub enum AirdropNetwork {
+     Mainnet,
+     /// Zcash testnet.
+     Testnet,
++    /// Private Orchard demo chain; upgrades through NU5 at height 1.
++    Regtest,
+ }
+ 
+ /// Sapling-specific snapshot data.
+@@ -164,7 +167,31 @@ impl AirdropNetwork {
+         match s {
+             "mainnet" => Some(Self::Mainnet),
+             "testnet" => Some(Self::Testnet),
++            "regtest" => Some(Self::Regtest),
+             _ => None,
+         }
+     }
+ }
++
++impl Parameters for AirdropNetwork {
++    fn network_type(&self) -> NetworkType {
++        match self {
++            Self::Mainnet => NetworkType::Main,
++            Self::Testnet => NetworkType::Test,
++            Self::Regtest => NetworkType::Regtest,
++        }
++    }
++
++    fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
++        match self {
++            Self::Mainnet => Network::MainNetwork.activation_height(nu),
++            Self::Testnet => Network::TestNetwork.activation_height(nu),
++            Self::Regtest => match nu {
++                NetworkUpgrade::Overwinter | NetworkUpgrade::Sapling | NetworkUpgrade::Blossom
++                | NetworkUpgrade::Heartwood | NetworkUpgrade::Canopy | NetworkUpgrade::Nu5
++                    => Some(BlockHeight::from_u32(1)),
++                _ => None,
++            },
++        }
++    }
++}
+diff --git a/crates/zair-scan/src/light_walletd.rs b/crates/zair-scan/src/light_walletd.rs
+index 46e2cf1..ae47cdc 100644
+--- a/crates/zair-scan/src/light_walletd.rs
++++ b/crates/zair-scan/src/light_walletd.rs
+@@ -191,7 +191,7 @@ impl LightWalletd {
+     pub async fn scan_blocks_spawned<V: ScanVisitor + Send + 'static>(
+         &self,
+         ufvk: zcash_keys::keys::UnifiedFullViewingKey,
+-        network: zcash_protocol::consensus::Network,
++        network: zair_core::schema::config::AirdropNetwork,
+         visitor: V,
+         range: &RangeInclusive<u64>,
+         initial_metadata: Option<BlockMetadata>,
+diff --git a/crates/zair-scan/src/scanner/block_scanner.rs b/crates/zair-scan/src/scanner/block_scanner.rs
+index 7434626..75c4907 100644
+--- a/crates/zair-scan/src/scanner/block_scanner.rs
++++ b/crates/zair-scan/src/scanner/block_scanner.rs
+@@ -6,7 +6,8 @@ use zcash_client_backend::proto::service::TreeState;
+ use zcash_client_backend::scanning::{Nullifiers, ScanningKeys, scan_block};
+ use zcash_keys::keys::UnifiedFullViewingKey;
+ use zcash_primitives::block::BlockHash;
+-use zcash_protocol::consensus::{BlockHeight, Network};
++use zair_core::schema::config::AirdropNetwork as Network;
++use zcash_protocol::consensus::BlockHeight;
+ use zip32::{AccountId, Scope};
+ 
+ use super::{ScanVisitor, ScannerError};
+diff --git a/crates/zair-sdk/src/api/key.rs b/crates/zair-sdk/src/api/key.rs
+index 80837a5..be13446 100644
+--- a/crates/zair-sdk/src/api/key.rs
++++ b/crates/zair-sdk/src/api/key.rs
+@@ -2,7 +2,7 @@
+ 
+ use thiserror::Error;
+ use zcash_keys::keys::UnifiedSpendingKey;
+-use zcash_protocol::consensus::Network;
++use crate::common::Network;
+ use zip32::AccountId;
+ 
+ /// Errors that can occur during key derivation.
+diff --git a/crates/zair-sdk/src/api/mod.rs b/crates/zair-sdk/src/api/mod.rs
+index a531542..37054e7 100644
+--- a/crates/zair-sdk/src/api/mod.rs
++++ b/crates/zair-sdk/src/api/mod.rs
+@@ -18,7 +18,6 @@ use thiserror::Error;
+ use zair_core::schema::config::AirdropConfiguration;
+ use zair_core::schema::submission::ClaimSubmission;
+ 
+-use super::common::to_zcash_network;
+ use crate::api::claims::ClaimsError;
+ use crate::api::key::KeyError;
+ #[cfg(feature = "prove")]
+@@ -94,7 +93,7 @@ pub async fn run(
+     orchard_gap_tree_bytes: Option<&[u8]>,
+     message_hashes: Option<ResolvedMessageHashes>,
+ ) -> Result<ClaimSubmission, ApiError> {
+-    let ufvk = key::derive_ufvk_from_seed(to_zcash_network(config.network), account_id, seed)
++    let ufvk = key::derive_ufvk_from_seed(config.network, account_id, seed)
+         .map_err(ApiError::Key)?;
+ 
+     let claims = scan::airdrop_claim_from_config(
+diff --git a/crates/zair-sdk/src/api/prove.rs b/crates/zair-sdk/src/api/prove.rs
+index 623bfb0..8c2b578 100644
+--- a/crates/zair-sdk/src/api/prove.rs
++++ b/crates/zair-sdk/src/api/prove.rs
+@@ -18,7 +18,7 @@ use crate::commands::{
+     claim_matches_seed_keys, derive_sapling_proof_generation_keys,
+     generate_sapling_proofs_parallel, generate_single_orchard_proof, read_params,
+ };
+-use crate::common::to_zcash_network;
++
+ 
+ /// Errors that can occur during proof generation.
+ #[derive(Debug, Error)]
+@@ -116,7 +116,7 @@ pub async fn generate_claim_proofs_from_bytes(
+     orchard_params_bytes: Option<&[u8]>,
+     config: &AirdropConfiguration,
+ ) -> Result<(ClaimProofsOutput, ClaimSecretsOutput), ProveError> {
+-    let network = to_zcash_network(config.network);
++    let network = config.network;
+ 
+     let sapling_config = if inputs.sapling_claim_input.is_empty() {
+         None
+diff --git a/crates/zair-sdk/src/api/scan.rs b/crates/zair-sdk/src/api/scan.rs
+index 959d0d0..5a690ba 100644
+--- a/crates/zair-sdk/src/api/scan.rs
++++ b/crates/zair-sdk/src/api/scan.rs
+@@ -18,7 +18,7 @@ use crate::api::claims::{
+     GapTreeMode, OrchardPool, PoolClaimResult, PoolProcessor, SaplingPool,
+     build_pool_merkle_tree_from_file, build_pool_merkle_tree_from_memory, generate_claims,
+ };
+-use crate::common::{resolve_lightwalletd_url, to_zcash_network};
++use crate::common::resolve_lightwalletd_url;
+ 
+ /// Errors that can occur during chain scanning.
+ #[derive(Debug, Error)]
+@@ -171,7 +171,7 @@ pub async fn airdrop_claim_from_config(
+     sapling_gap_tree_bytes: Option<&[u8]>,
+     orchard_gap_tree_bytes: Option<&[u8]>,
+ ) -> Result<AirdropClaimInputs, ScanError> {
+-    let network = to_zcash_network(config.network);
++    let network = config.network;
+     let lightwalletd_url = resolve_lightwalletd_url(network, lightwalletd_url.as_deref());
+ 
+     let ufvk =
+diff --git a/crates/zair-sdk/src/api/sign.rs b/crates/zair-sdk/src/api/sign.rs
+index c96c49a..a42a124 100644
+--- a/crates/zair-sdk/src/api/sign.rs
++++ b/crates/zair-sdk/src/api/sign.rs
+@@ -11,7 +11,7 @@ use zair_core::schema::submission::{ClaimSubmission, OrchardSignedClaim, Sapling
+ use crate::api::claims::{ClaimProofsOutput, ClaimSecretsOutput};
+ use crate::commands::submission_auth::{orchard, sapling};
+ use crate::commands::{ensure_unique_airdrop_nullifiers, hash_orchard_proof, hash_sapling_proof};
+-use crate::common::to_zcash_network;
++
+ 
+ /// Errors that can occur during claim signing.
+ #[derive(Debug, Error)]
+@@ -181,7 +181,7 @@ pub async fn sign_claim_submission_from_bytes(
+         SignError::DigestError("seed".to_string(), "must be exactly 64 bytes".to_string())
+     })?;
+ 
+-    let network = to_zcash_network(config.network);
++    let network = config.network;
+ 
+     let sapling_target_id = if proofs.sapling_proofs.is_empty() {
+         None
+diff --git a/crates/zair-sdk/src/commands/airdrop_claim.rs b/crates/zair-sdk/src/commands/airdrop_claim.rs
+index 95b0270..b0cc04e 100644
+--- a/crates/zair-sdk/src/commands/airdrop_claim.rs
++++ b/crates/zair-sdk/src/commands/airdrop_claim.rs
+@@ -21,7 +21,7 @@ use zair_scan::ViewingKeys;
+ use zair_scan::light_walletd::LightWalletd;
+ use zair_scan::scanner::{AccountNotesVisitor, BlockScanner};
+ use zcash_keys::keys::UnifiedFullViewingKey;
+-use zcash_protocol::consensus::Network;
++use crate::common::Network;
+ 
+ use super::note_metadata::NoteMetadata;
+ use super::pool_processor::{OrchardPool, PoolClaimResult, PoolProcessor, SaplingPool};
+@@ -30,7 +30,7 @@ use crate::api::claims::{
+     LoadedPoolData, PoolMerkleTree, build_gap_tree_and_serialize, build_pool_merkle_tree_from_file,
+     build_pool_merkle_tree_from_memory,
+ };
+-use crate::common::{resolve_lightwalletd_url, to_zcash_network};
++use crate::common::resolve_lightwalletd_url;
+ /// 1 MiB buffer for file I/O.
+ const FILE_BUF_SIZE: usize = 1024 * 1024;
+ /// Default Sapling snapshot path used by claim flows.
+@@ -162,7 +162,7 @@ pub async fn airdrop_claim(
+         gap_tree_mode,
+     )?;
+ 
+-    let network = to_zcash_network(airdrop_config.network);
++    let network = airdrop_config.network;
+     let lightwalletd_url = resolve_lightwalletd_url(network, lightwalletd_url.as_deref());
+     let ufvk = UnifiedFullViewingKey::decode(&network, &unified_full_viewing_key)
+         .map_err(|e| eyre::eyre!("Failed to decode Unified Full Viewing Key: {e:?}"))?;
+diff --git a/crates/zair-sdk/src/commands/airdrop_configuration.rs b/crates/zair-sdk/src/commands/airdrop_configuration.rs
+index e31a1ab..3a27b21 100644
+--- a/crates/zair-sdk/src/commands/airdrop_configuration.rs
++++ b/crates/zair-sdk/src/commands/airdrop_configuration.rs
+@@ -17,7 +17,7 @@ use zair_scan::scanner::ChainNullifiersVisitor;
+ use zair_scan::write_nullifiers;
+ use zcash_protocol::consensus::BlockHeight;
+ 
+-use crate::common::{CommonConfig, PoolSelection, resolve_lightwalletd_url, to_airdrop_network};
++use crate::common::{CommonConfig, PoolSelection, resolve_lightwalletd_url};
+ use crate::network_params::{
+     orchard_activation_height, sapling_activation_height, scan_start_height,
+ };
+@@ -154,7 +154,7 @@ pub async fn build_airdrop_configuration(
+     };
+ 
+     let config_out = AirdropConfiguration::new(
+-        to_airdrop_network(config.network),
++        config.network,
+         config.snapshot_height,
+         sapling,
+         orchard,
+@@ -192,7 +192,7 @@ fn validate_target_ids(
+ /// For `Both`, scanning starts at min(Sapling start, Orchard start), so one chain
+ /// pass covers both pools.
+ fn resolve_snapshot_scan_range(
+-    network: zcash_protocol::consensus::Network,
++    network: crate::common::Network,
+     pool: PoolSelection,
+     snapshot_height: u64,
+ ) -> eyre::Result<RangeInclusive<u64>> {
+diff --git a/crates/zair-sdk/src/commands/claim_proofs_prove.rs b/crates/zair-sdk/src/commands/claim_proofs_prove.rs
+index 387e085..0d16675 100644
+--- a/crates/zair-sdk/src/commands/claim_proofs_prove.rs
++++ b/crates/zair-sdk/src/commands/claim_proofs_prove.rs
+@@ -33,7 +33,7 @@ use zair_sapling_proofs::prover::{
+ };
+ use zair_sapling_proofs::verifier::{ClaimProofOutput, verify_claim_proof_output};
+ use zcash_keys::keys::UnifiedSpendingKey;
+-use zcash_protocol::consensus::Network;
++use crate::common::Network;
+ use zcash_spec::PrfExpand;
+ use zip32::AccountId;
+ 
+@@ -43,7 +43,6 @@ use super::claim_proofs::{
+ };
+ use super::orchard_params::{OrchardParamsMode, load_or_prepare_orchard_params};
+ use super::sensitive_output::write_sensitive_output;
+-use crate::common::to_zcash_network;
+ use crate::seed::read_seed_file;
+ 
+ /// Maximum number of concurrent outer Sapling proving tasks.
+@@ -541,7 +540,7 @@ pub async fn generate_claim_proofs(
+         serde_json::from_str(&tokio::fs::read_to_string(&airdrop_configuration_file).await?)
+             .context("Failed to parse airdrop configuration JSON")?;
+ 
+-    let network = to_zcash_network(airdrop_config.network);
++    let network = airdrop_config.network;
+     let sapling_config = if inputs.sapling_claim_input.is_empty() {
+         None
+     } else {
+diff --git a/crates/zair-sdk/src/commands/key.rs b/crates/zair-sdk/src/commands/key.rs
+index 4e6983f..538d47c 100644
+--- a/crates/zair-sdk/src/commands/key.rs
++++ b/crates/zair-sdk/src/commands/key.rs
+@@ -6,7 +6,7 @@ use bip39::Language;
+ use eyre::Context as _;
+ use secrecy::{ExposeSecret as _, SecretBox, SecretString};
+ use tracing::info;
+-use zcash_protocol::consensus::Network;
++use crate::common::Network;
+ 
+ use super::sensitive_output::write_sensitive_output;
+ use crate::seed::read_seed_file;
+diff --git a/crates/zair-sdk/src/commands/submission_auth/orchard.rs b/crates/zair-sdk/src/commands/submission_auth/orchard.rs
+index 37b9e5d..034e908 100644
+--- a/crates/zair-sdk/src/commands/submission_auth/orchard.rs
++++ b/crates/zair-sdk/src/commands/submission_auth/orchard.rs
+@@ -6,7 +6,7 @@ use orchard::keys::SpendAuthorizingKey;
+ use orchard::primitives::redpallas::{SpendAuth, VerificationKey};
+ use pasta_curves::pallas;
+ use zcash_keys::keys::UnifiedSpendingKey;
+-use zcash_protocol::consensus::Network;
++use crate::common::Network;
+ use zip32::AccountId;
+ 
+ use super::super::claim_proofs::{OrchardClaimProofResult, OrchardClaimSecretResult};
+diff --git a/crates/zair-sdk/src/commands/submission_auth/sapling.rs b/crates/zair-sdk/src/commands/submission_auth/sapling.rs
+index 746d778..48cbb3c 100644
+--- a/crates/zair-sdk/src/commands/submission_auth/sapling.rs
++++ b/crates/zair-sdk/src/commands/submission_auth/sapling.rs
+@@ -3,7 +3,7 @@
+ use eyre::{ContextCompat as _, ensure};
+ use jubjub::Fr;
+ use zcash_keys::keys::UnifiedSpendingKey;
+-use zcash_protocol::consensus::Network;
++use crate::common::Network;
+ use zip32::AccountId;
+ 
+ use super::super::claim_proofs::{SaplingClaimProofResult, SaplingClaimSecretResult};
+diff --git a/crates/zair-sdk/src/commands/workflows.rs b/crates/zair-sdk/src/commands/workflows.rs
+index d9d1472..8313f8f 100644
+--- a/crates/zair-sdk/src/commands/workflows.rs
++++ b/crates/zair-sdk/src/commands/workflows.rs
+@@ -11,7 +11,7 @@ mod prove {
+     use zip32::AccountId;
+ 
+     use super::super::{GapTreeMode, airdrop_claim, generate_claim_proofs, sign_claim_submission};
+-    use crate::common::to_zcash_network;
++
+     use crate::seed::read_seed_file;
+ 
+     async fn derive_ufvk_from_seed(
+@@ -22,7 +22,7 @@ mod prove {
+         let airdrop_config: AirdropConfiguration =
+             serde_json::from_str(&tokio::fs::read_to_string(airdrop_configuration_file).await?)
+                 .context("Failed to parse airdrop configuration JSON")?;
+-        let network = to_zcash_network(airdrop_config.network);
++        let network = airdrop_config.network;
+ 
+         let seed = read_seed_file(seed_file).await?;
+ 
+diff --git a/crates/zair-sdk/src/common.rs b/crates/zair-sdk/src/common.rs
+index 5d411ca..3ab315e 100644
+--- a/crates/zair-sdk/src/common.rs
++++ b/crates/zair-sdk/src/common.rs
+@@ -1,6 +1,5 @@
+ //! CLI-independent configuration types.
+-use zair_core::schema::config::AirdropNetwork;
+-use zcash_protocol::consensus::Network;
++pub use zair_core::schema::config::AirdropNetwork as Network;
+ 
+ /// Common configuration for chain access and snapshot selection.
+ #[derive(Debug, Clone)]
+@@ -38,24 +37,6 @@ impl PoolSelection {
+     }
+ }
+ 
+-/// Convert `zcash_protocol` network to config network.
+-#[must_use]
+-pub const fn to_airdrop_network(network: Network) -> AirdropNetwork {
+-    match network {
+-        Network::MainNetwork => AirdropNetwork::Mainnet,
+-        Network::TestNetwork => AirdropNetwork::Testnet,
+-    }
+-}
+-
+-/// Convert config network to `zcash_protocol` network.
+-#[must_use]
+-pub const fn to_zcash_network(network: AirdropNetwork) -> Network {
+-    match network {
+-        AirdropNetwork::Mainnet => Network::MainNetwork,
+-        AirdropNetwork::Testnet => Network::TestNetwork,
+-    }
+-}
+-
+ /// Default lightwalletd endpoint for mainnet.
+ pub const MAINNET_LIGHTWALLETD_URL: &str = "https://zec.rocks:443";
+ /// Default lightwalletd endpoint for testnet.
+@@ -72,7 +53,8 @@ pub fn resolve_lightwalletd_url(
+     }
+ 
+     match network {
+-        Network::MainNetwork => MAINNET_LIGHTWALLETD_URL.to_string(),
+-        Network::TestNetwork => TESTNET_LIGHTWALLETD_URL.to_string(),
++        Network::Mainnet => MAINNET_LIGHTWALLETD_URL.to_string(),
++        Network::Testnet => TESTNET_LIGHTWALLETD_URL.to_string(),
++        Network::Regtest => "http://lightwalletd:9067".to_string(),
+     }
+ }
+diff --git a/crates/zair-sdk/src/network_params.rs b/crates/zair-sdk/src/network_params.rs
+index 8a0711d..620fedd 100644
+--- a/crates/zair-sdk/src/network_params.rs
++++ b/crates/zair-sdk/src/network_params.rs
+@@ -1,6 +1,6 @@
+ //! Network/pool activation parameters shared across workflows.
+ 
+-use zcash_protocol::consensus::Network;
++use crate::common::Network;
+ 
+ use crate::common::PoolSelection;
+ 
+@@ -17,8 +17,9 @@ pub const ORCHARD_TESTNET_START: u64 = 1_842_420;
+ #[must_use]
+ pub const fn sapling_activation_height(network: Network) -> u64 {
+     match network {
+-        Network::MainNetwork => SAPLING_MAINNET_START,
+-        Network::TestNetwork => SAPLING_TESTNET_START,
++        Network::Mainnet => SAPLING_MAINNET_START,
++        Network::Testnet => SAPLING_TESTNET_START,
++        Network::Regtest => 1,
+     }
+ }
+ 
+@@ -26,8 +27,9 @@ pub const fn sapling_activation_height(network: Network) -> u64 {
+ #[must_use]
+ pub const fn orchard_activation_height(network: Network) -> u64 {
+     match network {
+-        Network::MainNetwork => ORCHARD_MAINNET_START,
+-        Network::TestNetwork => ORCHARD_TESTNET_START,
++        Network::Mainnet => ORCHARD_MAINNET_START,
++        Network::Testnet => ORCHARD_TESTNET_START,
++        Network::Regtest => 1,
+     }
+ }
+ 
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3777,6 +3777,7 @@
+  "serde_with",
+  "sha2 0.10.9",
+  "thiserror 2.0.18",
++ "zcash_protocol",
+  "zip32",
+ ]
+ 

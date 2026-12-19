@@ -1,0 +1,10 @@
+{
+  "network": "regtest",
+  "snapshot_height": 109,
+  "orchard": {
+    "note_commitment_root": "a86eee4a28855cdaf7aa40716434b76f9e167ab0637f6ee221e59001275e6b20",
+    "nullifier_gap_root": "c426bd5460f1e7e16256af841aa0382c5d41808eeb59c476bae41396818ead38",
+    "target_id": "ZCASH-TRUST-REGTEST-V1",
+    "value_commitment_scheme": "native"
+  }
+}

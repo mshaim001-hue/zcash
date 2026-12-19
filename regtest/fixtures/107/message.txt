@@ -1,0 +1,6 @@
+zcash-trust:v1
+network=regtest
+pool=orchard
+height=107
+block_hash=09540dcc947d4503456cb86aed6856c7e796cf20ff11e76b9f2814f1bfba57c1
+commitment_root=75db227108dbdcdfbe802e1d2dead20b70ea8447644ca00c3a79f51cc56ffd1b
