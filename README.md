@@ -6,6 +6,7 @@
 ## 1. Team
 
 - **Maxat Shaimardinov** — project lead and hackathon participant.
+- **Aiman** — Product & User Feedback.
 - **AI assistance:** Luna and Lumi helped with implementation, coordination and testing. The approved project scope and submission decisions remain with the project lead.
 
 ## 2. Project Description
@@ -62,5 +63,5 @@ The MIT license at the repository root covers the project’s own contributions.
 ## 9. Submitted Version
 
 - Repository: https://github.com/mshaim001-hue/zcash
-- Status: **not submitted**. Once the release is approved and merged, record the exact 40-character commit with `git rev-parse main` and use that immutable commit in the submission form. Do not treat this preparation branch as the submitted version.
-- Demo video: pending final recording and publication. Add the public video link here when available.
+- Status: prepared for submission to the Zcash Build Weekend Kazakhstan hackathon. The exact submitted commit SHA on `main` is recorded in the official submission form.
+- Demo video: [Zcash Trust demo in the @zcashkz submission topic](https://t.me/zcashkz/595/1445)
