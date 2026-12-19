@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zcash Trust | Ironwood receipt verifier</title>
+<style>
+:root{color-scheme:dark;--bg:#10192c;--panel:#1b2941;--line:#43536f;--text:#f3f6ff;--muted:#c0cce3;--blue:#abcaff;--gold:#ffda9b;--red:#ffb5aa}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 10% 0,#233451 0,transparent 52%),var(--bg);color:var(--text);font:17px/1.47 system-ui,sans-serif}
+main{max-width:1030px;margin:auto;padding:2.5rem 2rem}.kicker{color:var(--gold);font:600 13px/1.4 ui-monospace,monospace;letter-spacing:.15em}
+h1{font-size:clamp(32px,5vw,55px);line-height:1.1;margin:.4rem 0 .5rem}.sub,small{color:var(--muted)}.sub{margin:0 0 1rem}.panel{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:1rem 1.35rem;margin:0 0 .9rem}
+label{display:block;font-size:.82rem;font-weight:650;margin:.15rem 0 .3rem}input{width:100%;border-radius:8px;border:1px solid #5e7091;background:#101b30;color:var(--text);padding:.62rem .75rem;font:14px/1.4 ui-monospace,monospace}.grid{display:grid;grid-template-columns:minmax(0,1fr) 160px;gap:1rem}
+.buttons{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-top:.85rem}button{cursor:pointer;background:#273a5b;color:var(--text);border:1px solid #61779e;padding:.54rem .8rem;border-radius:8px;font:600 14px system-ui}button:first-child{color:#14223b;background:var(--gold);border-color:var(--gold)}button:disabled{opacity:.65;cursor:progress}
+h2{font-size:1.3rem;margin:0}p{margin:.55rem 0}.rows{display:grid;grid-template-columns:155px 1fr;gap:.25rem .6rem;font-size:.88rem;margin:.65rem 0}.rows dt{color:var(--muted)}.rows dd{margin:0;overflow-wrap:anywhere}.verified{border-color:#81aeef}.verified h2{color:var(--blue)}.rejected{border-color:#d28a87}.rejected h2{color:var(--red)}.scope{color:var(--muted);font-size:.87rem}
+@media(max-width:620px){main{padding:1.2rem}.grid{grid-template-columns:1fr}.rows{grid-template-columns:100px 1fr}}
+</style>
+<main>
+<div class="kicker">ZCASH BUILD WEEKEND / RECORDS &amp; VERIFICATION / TESTNET</div>
+<h1>Ironwood receipt verifier</h1>
+<p class="sub">Verify a real shielded transaction without a wallet, seed, or viewing key.</p>
+<form class="panel" id="claim">
+  <div class="grid">
+    <div><label for="txid">Public transaction ID</label><input id="txid" name="txid" required pattern="[0-9a-fA-F]{64}" maxlength="64" autocomplete="off" spellcheck="false"></div>
+    <div><label for="height">Claimed block</label><input id="height" name="height" type="number" min="4134000" max="4294967295" required step="1"></div>
+  </div>
+  <div class="buttons"><button id="go" type="submit">Verify live</button><button type="button" id="demo">Run real Testnet example</button><button type="button" id="wrong">Test the wrong block</button></div>
+</form>
+<section class="panel" id="result" aria-live="polite" aria-atomic="true"><h2>Ready to verify</h2><p>Use the real example, or enter an Ironwood Testnet transaction and its claimed block.</p></section>
+<p class="scope"><strong>What this means:</strong> the app verifies the native Halo2 proof locally and cross-checks inclusion with two network endpoints. It does not prove a balance, wallet ownership by a named party, solvency, or a continuous reserve.</p>
+</main><script src="/app.js" defer></script></html>
