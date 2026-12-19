@@ -24,9 +24,12 @@ if [ ! -s /private/receiver ]; then
  rpc z_getaddressforaccount 0 "[\"orchard\"]" | grep "\"address\"" | cut -d "\"" -f4 >/private/receiver
  test -s /private/receiver
 fi
+operation_status() {
+  rpc z_getoperationstatus "[\"$(cat "$1")\"]" | grep "\"status\"" | cut -d "\"" -f4
+}
 opwait() {
   for n in $(seq 1 90); do
-    status=$(rpc z_getoperationstatus "[\"$(cat "$1")\"]" | grep "\"status\"" | cut -d "\"" -f4)
+    status=$(operation_status "$1")
     case "$status" in success) return 0;; failed|cancelled) echo "Orchard operation $status"; return 1;; esac
     sleep 2
   done
@@ -41,6 +44,18 @@ if [ ! -s /private/snapshot-a ]; then
  rpc getblockcount >/private/snapshot-a
 fi
 if [ ! -s /private/snapshot-b ]; then
+ # Mining can return before the wallet has processed the shielded receipt.
+ ready=0
+ for n in $(seq 1 30); do
+   if rpc z_getbalanceforaccount 0 1 | grep -q "\"orchard\""; then ready=1; break; fi
+   sleep 1
+ done
+ test "$ready" = 1 || { echo "Wallet has not observed confirmed Orchard funding"; exit 1; }
+ if [ -s /private/internal-op ]; then
+   case "$(operation_status /private/internal-op)" in
+     failed|cancelled) rm /private/internal-op;;
+   esac
+ fi
  if [ ! -s /private/internal-op ]; then
   dest=$(rpc z_getaddressforaccount 0 "[\"orchard\"]" 17 | grep "\"address\"" | cut -d "\"" -f4)
   rpc z_sendmany "$(cat /private/receiver)" "[{\"address\":\"$dest\",\"amount\":1}]" 1 null FullPrivacy >/private/internal-op

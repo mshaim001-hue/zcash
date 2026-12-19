@@ -1,4 +1,6 @@
-# Gate 1: Zcash Testnet compatibility
+# Historical investigation: Zcash Testnet compatibility
+
+> Archived exploration, not the submission path. For the working proof of ownership and unspentness, see [Orchard regtest](../regtest/README.md) and the [web demo](../gate3/README.md).
 
 19 December 2026. ZAIR upstream commit: `902d1a01009e9ccd3b70eba8b78bb5ef7d64f7e9`.
 
@@ -29,6 +31,6 @@ Expected: `config.json`, `snapshot-orchard.bin`, `gaptree-orchard.bin`. These ar
 
 [ZIP 258](https://zips.z.cash/zip-0258) directs newly shielded value to Ironwood after NU6.3. The tested ZAIR version supports Orchard and Sapling, not the Ironwood value pool. A different faucet alone will not make a fresh deposit become an Orchard note.
 
-A real Orchard demo needs an already-existing, still-unspent testnet Orchard note controlled by the team. If none is available, the practical fallback is an Ironwood-aware, read-only testnet audit, honestly labeled as not providing a public zero-knowledge proof.
+A public Testnet Orchard demo at historical heights would require a suitable note controlled by the prover. The project instead uses an isolated Orchard regtest chain for the implemented proof flow.
 
 No real funds, credentials, spending keys, viewing keys, seed, address, transaction identifiers or private artifacts are included. No upstream proof code was modified. AI assisted with the isolated run and documentation.

@@ -1,0 +1,24 @@
+# Generated build/test files
+**/node_modules/
+**/dist/
+**/target/
+**/.build/
+**/cases/
+.preview/
+release-check*/
+*.log
+
+# Local configuration and test-wallet/prover material
+.env
+.env.*
+!.env.example
+**/private/
+**/wallet.dat
+**/mnemonic
+**/seed.hex
+**/seed.txt
+**/claim-secrets.json
+**/ufvk.txt
+
+# Local OS files
+.DS_Store
