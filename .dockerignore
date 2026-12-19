@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/dist
+**/target
+**/.build
+**/cases
+**/private
+**/*.hex
+**/*.mp4
+.preview/

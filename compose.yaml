@@ -1,0 +1,45 @@
+name: zcash-trust-demo
+services:
+  verifier:
+    build:
+      context: .
+      dockerfile: gate3/Dockerfile
+    image: zcash-trust-gate3:demo
+    init: true
+    read_only: true
+    user: "10001:10001"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"]
+    pids_limit: 96
+    mem_limit: 768m
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 4s
+      timeout: 2s
+      retries: 10
+  edge:
+    image: zcash-trust-gate3:demo
+    pull_policy: never
+    command: ["edge"]
+    depends_on:
+      verifier:
+        condition: service_healthy
+    read_only: true
+    user: "10001:10001"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 32
+    mem_limit: 64m
+    networks: [private, loopbackedge]
+    ports: ["127.0.0.1:16085:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 4s
+      timeout: 2s
+      retries: 10
+networks:
+  private:
+    internal: true
+  loopbackedge: {}
